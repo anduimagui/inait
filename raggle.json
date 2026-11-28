@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raggle.co/config.json",
+  "schemaVersion": 1,
+  "linkedRepositories": [
+    {
+      "repository": "https://github.com/raggle-ai/radar",
+      "type": "implementation"
+    }
+  ]
+}
