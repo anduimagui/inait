@@ -78,3 +78,12 @@ Valid slugs come from the published applications schema, cached at `~/.cache/ina
    ```
 
 Report to the user: which device, which provider, the repo path on that device, and the attach command above.
+
+## SSH gotchas learned the hard way
+
+- **Keychain blocks headless SSH auth on macOS targets**: a provider login done in a local terminal does NOT work over non-interactive SSH. For `claude`, either run `/login` inside `ssh -tt` (approve the Keychain prompt on the target's screen) or run `claude setup-token` locally on the target and inject `CLAUDE_CODE_OAUTH_TOKEN` via Deadbolt.
+- **PATH differs over SSH**: homebrew (`/opt/homebrew/bin`) and nvm binaries are often missing from non-interactive SSH PATH. Probe with a fallback: `BIN=$(command -v <provider> || echo /opt/homebrew/bin/<provider>)`.
+- **Providers probe differently**: `claude -p "..."` vs `opencode run "..."`. `t3-code` cannot be probed headlessly at all (it is a browser-session runner).
+- **Username mismatches break the alias silently**: the alias's `User` must match the target's real account name (they differ per machine here: `andrewmagu`, `andrewmaguire`). Symptom: `Permission denied (publickey,…)` even though the key is in `authorized_keys`.
+- **Key passphrase + agent**: after adding a passphrase to a key, `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` is required before BatchMode SSH works again.
+- **Host key verification**: `ssh-keyscan <ip> >> ~/.ssh/known_hosts` removes the interactive prompt that otherwise breaks BatchMode probes.
