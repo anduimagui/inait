@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test"
-import { actionRows, commandBinary, defaultAction, fetchUrl, launchArgv, missingCheck, remoteFindScript, REMOTE_PATH_FIX, SSH_MUX, type Action } from "./actions.ts"
+import { actionRows, commandBinary, defaultAction, fetchUrl, launchArgv, missingCheck, remoteFindScript, REMOTE_PATH_FIX, SSH_MUX, type Action } from "../../src/tui/actions.ts"
 
 const app = {
   slug: "amp", name: "Amp",
@@ -49,5 +49,5 @@ test("remote ssh argv quotes the bash -c payload for the remote shell", () => {
 test("remoteFindScript checks the cached dir first, then searches common roots", () => {
   expect(remoteFindScript("repo")).toContain(`-name 'repo'`)
   expect(remoteFindScript("repo")).toContain("$HOME/LOCAL/Github")
-  expect(remoteFindScript("repo", "/remote/repo")).toContain("if [ -d '/remote/repo' ]")
+  expect(remoteFindScript("repo", "/remote/repo")).toContain("if git -C '/remote/repo' rev-parse --verify HEAD")
 })

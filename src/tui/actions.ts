@@ -69,7 +69,7 @@ export function fetchUrl(template: string, dir: string): string {
 
 /** POSIX single-quote a string for passing through a remote login shell (ssh re-tokenizes argv). */
 export function shellQuote(s: string): string {
-  return `'${s.replaceAll("'", `'\''`)}'`
+  return `'${s.replaceAll("'", "'\\''")}'`
 }
 
 // Remote shells (especially macOS over ssh) often lack homebrew/npm global
@@ -112,15 +112,15 @@ export const REMOTE_REPO_ROOTS = [
   "$HOME/src", "$HOME/repos", "$HOME/code", "$HOME/dev", "$HOME/Projects", "$HOME/projects",
 ]
 
-/** Remote shell script: echo the first existing git checkout of `repo`, preferring `cached`. */
+/** Remote shell script: echo the first complete git checkout of `repo`, preferring `cached`. */
 export function remoteFindScript(repo: string, cached?: string): string {
   const search =
     `for root in ${REMOTE_REPO_ROOTS.join(" ")}; do ` +
     `[ -d "$root" ] || continue; ` +
-    `p=$(find "$root" -maxdepth 3 -type d -name ${shellQuote(repo)} -exec test -d '{}/.git' ';' -print -quit 2>/dev/null); ` +
+    `p=$(find "$root" -maxdepth 3 -type d -name ${shellQuote(repo)} -exec sh -c 'git -C "$1" rev-parse --verify HEAD >/dev/null 2>&1' _ '{}' ';' -print -quit 2>/dev/null); ` +
     `[ -n "$p" ] && echo "$p" && break; done`
   return cached
-    ? `if [ -d ${shellQuote(cached)} ]; then echo ${shellQuote(cached)}; else ${search}; fi`
+    ? `if git -C ${shellQuote(cached)} rev-parse --verify HEAD >/dev/null 2>&1; then echo ${shellQuote(cached)}; else ${search}; fi`
     : search
 }
 
