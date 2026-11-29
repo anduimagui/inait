@@ -1,0 +1,136 @@
+// The single launch workflow shared by the TUI and the headless devices CLI.
+// Entry points select inputs and manage their interface; this function does the rest.
+import { basename } from "node:path"
+import { fileURLToPath } from "node:url"
+import type { DeviceInfo } from "./config.ts"
+import {
+  installArgv,
+  installPackage,
+  launchArgv,
+  missingCheck,
+  REMOTE_REPO_ROOTS,
+  remoteRepoDir,
+  shellQuote,
+  sshArgv,
+  type Action,
+  type Application,
+} from "./tui/actions.ts"
+import { askYesNo, runInherit } from "./tui/install.ts"
+
+export interface LaunchRequest {
+  app: Application
+  action: Action
+  dir: string
+  device: DeviceInfo
+  dryRun?: boolean
+}
+
+/** Reads the local repository's origin URL without printing credentials or errors. */
+async function gitOrigin(dir: string): Promise<string | undefined> {
+  const proc = Bun.spawn(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" })
+  const [output, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
+  return code === 0 ? output.trim() || undefined : undefined
+}
+
+/** Uses the first existing remote clone root; defaults to ~/LOCAL/Github. */
+async function remoteCloneRoot(ssh: string): Promise<string> {
+  const script =
+    `for root in ${REMOTE_REPO_ROOTS.join(" ")}; do ` +
+    `[ -d "$root" ] && echo "$root" && exit 0; done; ` +
+    `echo "$HOME/LOCAL/Github"`
+  const proc = Bun.spawn(sshArgv(ssh, script), { stdout: "pipe", stderr: "ignore" })
+  const output = (await new Response(proc.stdout).text()).trim().split("\n")[0]
+  return output || "$HOME/LOCAL/Github"
+}
+
+export async function launchProvider({ app, action, dir, device, dryRun = false }: LaunchRequest): Promise<number> {
+  const ssh = device.ssh
+  if (ssh) {
+    let found = await remoteRepoDir(dir, ssh)
+    if (!found) {
+      const repo = basename(dir)
+      const [origin, root] = await Promise.all([gitOrigin(dir), remoteCloneRoot(ssh)])
+      const target = `${root}/${repo}`
+      console.log(
+        `No clone of \`${repo}\` found on ${ssh}.\n` +
+        `  Searched: ${REMOTE_REPO_ROOTS.map((r) => r.replace("$HOME", "~")).join(" ")}`,
+      )
+      if (!origin) {
+        console.error(`\x1b[1;31m✗ cannot clone automatically:\x1b[0m local repository has no \`origin\` remote.`)
+        return 1
+      }
+      if (dryRun) {
+        console.log(`Would offer to clone ${origin} into ${ssh}:${target}`)
+        console.log("dry-run ok")
+        return 0
+      }
+      if (!(await askYesNo(`  Clone ${origin} into ${ssh}:${target} now?`))) {
+        console.error(`  Clone declined. Clone or sync the repository on ${ssh}, then retry.`)
+        return 1
+      }
+      console.log(`\x1b[1;36m→ Cloning into ${ssh}:${target}\x1b[0m`)
+      const script = `mkdir -p ${shellQuote(root)} && git clone -- ${shellQuote(origin)} ${shellQuote(target)}`
+      const code = await runInherit(sshArgv(ssh, script, true))
+      if (code !== 0) {
+        console.error(`\x1b[1;31m✗ clone failed (exit ${code})\x1b[0m`)
+        return code
+      }
+      found = await remoteRepoDir(dir, ssh)
+      if (!found) {
+        console.error(`\x1b[1;31m✗ clone finished, but ${target} was not found on ${ssh}\x1b[0m`)
+        return 1
+      }
+      console.log(`\x1b[1;32m✓ Repository cloned on ${ssh}\x1b[0m`)
+    }
+    dir = found
+  }
+
+  console.log(`\x1b[1;36m→ Running ${app.name} on ${device.name}${ssh ? ` [${ssh}]` : ""}\x1b[0m  (${dir})`)
+  console.log(`\x1b[2m  ${action.kind}: ${action.template}\x1b[0m`)
+
+  // Provider override, e.g. src/t3-code/open.sh reconnects to a running T3 Code server.
+  const override = fileURLToPath(new URL(`./${app.slug}/open.sh`, import.meta.url))
+  const useOverride = action.kind === "command" && (await Bun.file(override).exists())
+
+  // Fail loudly before spawning on target-device problems that otherwise
+  // surface as a bare "command not found"/127 from an inherited stderr.
+  if (!useOverride) {
+    const missing = missingCheck(action, dir, ssh)
+    if (missing) {
+      const probe = Bun.spawn(missing.probe, { stdout: "ignore", stderr: "ignore" })
+      if ((await probe.exited) !== 0) {
+        const where = ssh ?? "this machine"
+        const pkg = installPackage(missing.binary)
+        console.error(
+          `\x1b[1;31m✗ cannot launch ${app.name} on ${where}:\x1b[0m \`${missing.binary}\` is not installed there.` +
+          `  (provider action: ${action.id})`,
+        )
+        if (await askYesNo(`  Install \`${pkg}\` on ${where} via npm now?`)) {
+          console.log(`\x1b[1;36m→ Installing ${pkg} on ${where}${ssh ? ` [${ssh}]` : ""}\x1b[0m`)
+          const code = await runInherit(installArgv(missing.binary, ssh))
+          if (code !== 0) {
+            console.error(`\x1b[1;31m✗ install failed (exit ${code})\x1b[0m — install manually on ${where}, then retry.`)
+            return code
+          }
+          const recheck = Bun.spawn(missing.probe, { stdout: "ignore", stderr: "ignore" })
+          if ((await recheck.exited) !== 0) {
+            console.error(`\x1b[1;31m✗ ${missing.binary} still not found on ${where} after install\x1b[0m — check PATH there, then retry.`)
+            return 1
+          }
+          console.log(`\x1b[1;32m✓ ${missing.binary} installed on ${where}\x1b[0m`)
+        } else {
+          console.error(`  Install it on ${where} yourself, e.g.:  npm install -g ${pkg}`)
+          return 1
+        }
+      }
+    }
+  }
+
+  const argv = useOverride ? ["bash", override, dir, action.template] : launchArgv(action, dir, ssh)
+  console.log(`\x1b[2m  exec: ${argv.join(" ")}\x1b[0m`)
+  if (dryRun) {
+    console.log("dry-run ok")
+    return 0
+  }
+  return runInherit(argv)
+}

@@ -1,5 +1,24 @@
 // Pure helpers to pick launch actions from the published Raggle Radar applications schema.
 // Mirrors the filtering that open-in-app.sh did with jq.
+import { INAIT_DIR, ensureDir } from "../config.ts"
+import { basename, join } from "node:path"
+
+/** Dedicated control path: inait's ssh calls share one authenticated connection per host.
+ *  The master is reused for 10 minutes. On macOS, UseKeychain also stores
+ *  and retrieves key passphrases, so authentication survives agent restarts.
+ *  Windows OpenSSH has no ControlMaster — skip muxing there (keys are handled by the agent). */
+export const SSH_MUX = process.platform === "win32" ? [] : [
+  "-o", "ControlMaster=auto",
+  "-o", `ControlPath=${join(INAIT_DIR, "ssh-%r@%h-%p")}`,
+  "-o", "ControlPersist=600",
+  "-o", "AddKeysToAgent=yes",
+  ...(process.platform === "darwin" ? ["-o", "UseKeychain=yes"] : []),
+]
+
+/** ssh argv for a remote `bash -lc` script; tty adds -tt for interactive CLIs. */
+export function sshArgv(ssh: string, script: string, tty = false): string[] {
+  return ["ssh", ...(tty ? ["-tt"] : []), ...SSH_MUX, ssh, `bash -lc ${shellQuote(REMOTE_PATH_FIX + script)}`]
+}
 
 export interface Launcher {
   id: string
@@ -17,6 +36,7 @@ export interface Application {
 }
 
 export interface Action {
+  id?: string
   kind: "command" | "deeplink"
   template: string // urlTemplate, {absolutePath} placeholder
 }
@@ -56,16 +76,14 @@ export function shellQuote(s: string): string {
 // bins in PATH — add the common tool locations to every remote script.
 export const REMOTE_PATH_FIX = 'PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"; export PATH; '
 
-/** argv to run an action for a device. Remote devices are reached via ssh (same absolute path assumed). */
+/** argv to run an action for a device. Remote devices are reached via ssh. */
 export function launchArgv(action: Action, dir: string, ssh?: string): string[] {
   if (action.kind === "deeplink") return ["open", fetchUrl(action.template, dir)]
   const cmd = action.template.replace("{absolutePath}", dir)
-  // ssh re-assembles argv into a remote shell command line, so the bash -c
-  // argument must be quoted or the remote shell splits it again.
-  // bash -lc: login shell picks up /etc/paths (homebrew etc.) over ssh
-  // -tt forces a remote TTY so interactive CLIs (claude etc.) don't drop into
-  // print mode and hang waiting on stdin.
-  return ssh ? ["ssh", "-tt", ssh, `bash -lc ${shellQuote(REMOTE_PATH_FIX + cmd)}`] : ["bash", "-c", cmd]
+  // bash -lc: login shell picks up /etc/paths (homebrew etc.) over ssh;
+  // tty (-tt) forces a remote TTY so interactive CLIs (claude etc.) don't drop
+  // into print mode and hang waiting on stdin.
+  return ssh ? sshArgv(ssh, cmd, true) : ["bash", "-c", cmd]
 }
 
 /** The binary a command action runs first (e.g. `claude` from `cd {x} && claude`). */
@@ -81,25 +99,44 @@ export function missingCheck(action: Action, dir: string, ssh?: string): { binar
   if (action.kind !== "command") return undefined
   const binary = commandBinary(action.template)
   if (!binary) return undefined
-  const remote = (script: string) => ["ssh", "-tt", ssh!, `bash -lc ${shellQuote(REMOTE_PATH_FIX + script)}`]
+  const remote = (script: string) => sshArgv(ssh!, script, true)
   const probe = ssh
     ? remote(`command -v ${binary} >/dev/null`)
     : ["bash", "-c", `command -v ${binary} >/dev/null`]
   return { binary, probe }
 }
 
-/** Checks the folder exists on a remote device. */
-export function remoteDirCheck(dir: string, ssh: string): string[] {
-  return ["ssh", ssh, `bash -lc ${shellQuote(REMOTE_PATH_FIX + `test -d ${dir}`)}`]
+/** Common clone roots searched on remote machines when mapping a local repo dir. */
+export const REMOTE_REPO_ROOTS = [
+  "$HOME/LOCAL/Github", "$HOME/Documents/GitHub", "$HOME/GitHub", "$HOME/git",
+  "$HOME/src", "$HOME/repos", "$HOME/code", "$HOME/dev", "$HOME/Projects", "$HOME/projects",
+]
+
+/** Remote shell script: echo the first existing git checkout of `repo`, preferring `cached`. */
+export function remoteFindScript(repo: string, cached?: string): string {
+  const search =
+    `for root in ${REMOTE_REPO_ROOTS.join(" ")}; do ` +
+    `[ -d "$root" ] || continue; ` +
+    `p=$(find "$root" -maxdepth 3 -type d -name ${shellQuote(repo)} -exec test -d '{}/.git' ';' -print -quit 2>/dev/null); ` +
+    `[ -n "$p" ] && echo "$p" && break; done`
+  return cached
+    ? `if [ -d ${shellQuote(cached)} ]; then echo ${shellQuote(cached)}; else ${search}; fi`
+    : search
 }
 
-/** Maps a local repo dir onto a device that mirrors ~/Documents/GitHub at a different base. */
-export function remoteDir(dir: string, dev: { ssh?: string; remoteBase?: string }): string {
-  if (!dev.remoteBase) return dir
-  const localBase = `${process.env.HOME}/Documents/GitHub`
-  return dir.startsWith(localBase + "/")
-    ? dev.remoteBase.replace(/\/$/, "") + dir.slice(localBase.length)
-    : dir
+/** Finds where `dir`'s repo is cloned on a remote device; caches the hit per host. */
+export async function remoteRepoDir(dir: string, ssh: string): Promise<string | undefined> {
+  ensureDir()
+  const repo = basename(dir)
+  const cacheFile = join(INAIT_DIR, `remote-${ssh.replaceAll(/[^\w.-]/g, "_")}.json`)
+  const cache: Record<string, string> = await Bun.file(cacheFile).json().catch(() => ({}))
+  const proc = Bun.spawn(sshArgv(ssh, remoteFindScript(repo, cache[repo])), { stdout: "pipe", stderr: "ignore" })
+  const found = (await new Response(proc.stdout).text()).trim().split("\n")[0] || undefined
+  if (found && found !== cache[repo]) {
+    cache[repo] = found
+    await Bun.write(cacheFile, JSON.stringify(cache, null, 2) + "\n")
+  }
+  return found
 }
 
 
@@ -118,7 +155,5 @@ export function installPackage(binary: string): string {
 /** npm install of the tool's package on the target device (ssh -tt keeps interactive installers working). */
 export function installArgv(binary: string, ssh?: string): string[] {
   const cmd = `npm install -g ${installPackage(binary)}`
-  return ssh
-    ? ["ssh", "-tt", ssh, `bash -lc ${shellQuote(REMOTE_PATH_FIX + cmd)}`]
-    : ["bash", "-lc", cmd]
+  return ssh ? sshArgv(ssh, cmd, true) : ["bash", "-lc", cmd]
 }

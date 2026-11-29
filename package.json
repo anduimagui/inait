@@ -3,8 +3,8 @@
   "module": "index.ts",
   "scripts": {
     "tui": "bun src/tui/index.tsx",
-    "devices": "node src/devices/cli.ts",
-    "test": "node --test src/devices/*.test.ts"
+    "devices": "bun src/devices/cli.ts",
+    "test": "bun test"
   },
   "type": "module",
   "private": true,
@@ -16,12 +16,8 @@
     "typescript": "^7"
   },
   "dependencies": {
-    "@effect/cli": "^0.77.2",
-    "@effect/platform": "^0.97.2",
-    "@effect/platform-node": "^0.108",
     "@opentui/core": "^0.9.9",
     "@opentui/react": "^0.9.9",
-    "effect": "^3.22",
     "react": "^19.2.3"
   }
 }
