@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test"
-import { CONFIG, sshHosts } from "../config.ts"
+import { CONFIG, sshHosts } from "../../src/config.ts"
 
 test("config lives in ~/.cache/inait/config.json", () => {
   expect(CONFIG).toContain(".cache/inait")

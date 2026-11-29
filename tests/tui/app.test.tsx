@@ -1,8 +1,8 @@
 import { test, expect } from "bun:test"
 import { act } from "react"
 import { testRender } from "@opentui/react/test-utils"
-import { App, devices, radar } from "./app.tsx"
-import { defaultAction } from "./actions.ts"
+import { App, devices, radar } from "../../src/tui/app.tsx"
+import { defaultAction } from "../../src/tui/actions.ts"
 
 // real schema data from the cache (fetched on demand by radar())
 const apps = (await radar()).filter((a) => defaultAction(a))
