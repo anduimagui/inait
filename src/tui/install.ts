@@ -4,10 +4,9 @@ import readline from "node:readline/promises"
 import { spawn } from "node:child_process"
 
 export async function askYesNo(question: string): Promise<boolean> {
-  process.stdout.write(`${question} \x1b[1m[y/N]\x1b[0m `)
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
   try {
-    const answer = (await rl.question("")).trim().toLowerCase()
+    const answer = (await rl.question(`${question} \x1b[1m[y/N]\x1b[0m `)).trim().toLowerCase()
     return answer === "y" || answer === "yes"
   } finally {
     rl.close()
