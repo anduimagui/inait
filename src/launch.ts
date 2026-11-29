@@ -88,8 +88,8 @@ export async function launchProvider({ app, action, dir, device, dryRun = false 
   console.log(`\x1b[1;36m→ Running ${app.name} on ${device.name}${ssh ? ` [${ssh}]` : ""}\x1b[0m  (${dir})`)
   console.log(`\x1b[2m  ${action.kind}: ${action.template}\x1b[0m`)
 
-  // Provider override, e.g. src/t3-code/open.sh reconnects to a running T3 Code server.
-  const override = fileURLToPath(new URL(`./${app.slug}/open.sh`, import.meta.url))
+  // Provider override, e.g. apps/t3-code/open.sh reconnects to a running T3 Code server.
+  const override = fileURLToPath(new URL(`../apps/${app.slug}/open.sh`, import.meta.url))
   const useOverride = action.kind === "command" && (await Bun.file(override).exists())
 
   // Fail loudly before spawning on target-device problems that otherwise

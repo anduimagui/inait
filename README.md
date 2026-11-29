@@ -9,8 +9,8 @@ inait [folder]      # after running ./install.sh, or: bun run tui [folder]
 
 - Fetches the published applications from `https://www.raggle.co/radar.json`
   (cached for 10 minutes at `~/.cache/inait/radar.json`).
-- Providers can override command handling with `src/<slug>/open.sh <absolutePath>
-  <launcherTemplate>`. `src/t3-code/` connects to an already-running T3 Code
+- Providers can override command handling with `apps/<slug>/open.sh <absolutePath>
+  <launcherTemplate>`. `apps/t3-code/` connects to an already-running T3 Code
   server (`t3 project add` + `t3 app`, or the web origin when headless) instead
   of starting a second one.
 
@@ -35,7 +35,7 @@ inait [folder]      # after running ./install.sh, or: bun run tui [folder]
   If no clone exists, both interfaces offer to clone the local `origin` into
   the first existing remote clone root before launch.
   Missing tools on the target device are detected first and can be installed
-  over SSH from a y/N prompt. Providers with `src/<slug>/open.sh` overrides
+  over SSH from a y/N prompt. Providers with `apps/<slug>/open.sh` overrides
   are honoured.
 - **q / Esc** — quit; the last chosen provider is remembered and sorted first.
 

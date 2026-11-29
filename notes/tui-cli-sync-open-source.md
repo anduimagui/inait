@@ -28,7 +28,7 @@ The TUI launch path is in `src/tui/app.tsx`. The devices CLI repeats the same st
 
 `src/tui/actions.ts` already shares the low-level helpers. That did not prevent drift:
 
-- The TUI supports `src/<slug>/open.sh` provider overrides. The CLI does not.
+- The TUI supports `apps/<slug>/open.sh` provider overrides. The CLI does not.
 - The CLI supports `--dry-run`. The TUI does not need it.
 - The two paths have different error handling and process exit points.
 - A future change to remote discovery or installation must currently be made twice.
