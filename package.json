@@ -1,5 +1,13 @@
 {
   "name": "inait",
+  "version": "0.1.0",
+  "description": "Fullscreen TUI launcher that opens AI coding tools on local projects and remote devices",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anduimagui/inait"
+  },
+  "author": "Andrew Maguire",
   "module": "index.ts",
   "scripts": {
     "tui": "bun src/tui/index.tsx",
