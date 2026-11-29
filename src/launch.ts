@@ -4,6 +4,7 @@ import { basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { DeviceInfo } from "./config.ts"
 import { cloneRemoteRepository, planRemoteClone } from "./git.ts"
+import { shellQuote, sshArgv } from "./tui/actions.ts"
 import {
   installArgv,
   installPackage,
@@ -77,13 +78,14 @@ export async function launchProvider({ app, action, dir, device, dryRun = false 
   console.log(`\x1b[1;36m→ Running ${app.name} on ${device.name}${ssh ? ` [${ssh}]` : ""}\x1b[0m  (${dir})`)
   console.log(`\x1b[2m  ${action.kind}: ${action.template}\x1b[0m`)
 
-  // Provider override, e.g. apps/t3-code/open.sh reconnects to a running T3 Code server.
-  const override = fileURLToPath(new URL(`../apps/${app.slug}/open.sh`, import.meta.url))
+  // Provider override, e.g. src/apps/t3-code/open.sh reconnects to a running T3 Code server.
+  const override = fileURLToPath(new URL(`./apps/${app.slug}/open.sh`, import.meta.url))
   const useOverride = action.kind === "command" && (await Bun.file(override).exists())
 
   // Fail loudly before spawning on target-device problems that otherwise
   // surface as a bare "command not found"/127 from an inherited stderr.
-  if (!useOverride) {
+  // Applies to overrides too: they exec the same binary as the template.
+  {
     const missing = missingCheck(action, dir, ssh)
     if (missing) {
       const probe = Bun.spawn(missing.probe, { stdout: "ignore", stderr: "ignore" })
@@ -115,7 +117,22 @@ export async function launchProvider({ app, action, dir, device, dryRun = false 
     }
   }
 
-  const argv = useOverride ? ["bash", override, dir, action.template] : launchArgv(action, dir, ssh)
+  // Overrides run on the target device: locally by path, or shipped to a remote
+  // device through a base64-embedded temp file so the remote shell never sees
+  // quoting problems. The tty keeps interactive CLIs (amp, opencode) usable.
+  let argv: string[]
+  if (useOverride) {
+    if (!ssh) {
+      argv = ["bash", override, dir, action.template]
+    } else {
+      const b64 = Buffer.from(await Bun.file(override).arrayBuffer()).toString("base64")
+      const script =
+        `f=$(mktemp); printf '%s' '${b64}' | base64 -d > "$f"; bash "$f" ${shellQuote(dir)} ${shellQuote(action.template)}; rc=$?; rm -f "$f"; exit $rc`
+      argv = sshArgv(ssh, script, true)
+    }
+  } else {
+    argv = launchArgv(action, dir, ssh)
+  }
   console.log(`\x1b[2m  exec: ${argv.join(" ")}\x1b[0m`)
   if (dryRun) {
     console.log("dry-run ok")

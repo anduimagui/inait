@@ -16,4 +16,4 @@ bun src/tui/index.tsx [dir]
 Remote devices launch over a multiplexed SSH connection reused for 10 minutes, with macOS
 keychain support for key passphrases. The shared workflow in `src/launch.ts` finds the repository
 on the device, offers to clone the local `origin` if it is missing, checks the provider
-binary, and honours `apps/<slug>/open.sh` overrides. The devices CLI uses the same workflow.
+binary, and honours `src/apps/<slug>/open.sh` overrides. The devices CLI uses the same workflow.
