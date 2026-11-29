@@ -5,9 +5,15 @@
 import { createCliRenderer } from "@opentui/core"
 import { createRoot } from "@opentui/react"
 import { LAST_PROVIDER } from "../config.ts"
-import { launchProvider } from "../launch.ts"
+import { launchProfile } from "../profiles/index.ts"
 import { defaultAction } from "./actions.ts"
 import { App, devices, radar } from "./app.tsx"
+
+// `inait <profile-slug>` pins the session: launch that profile's app on its device, no TUI.
+// `bun src/tui/index.tsx <dir>` opens the TUI against that directory as before.
+if (process.argv[2] && !process.argv[2].startsWith("-") && !(await Bun.file(process.argv[2]).exists())) {
+  process.exit(await launchProfile(process.argv[2], { dryRun: process.argv.includes("--dry-run") }))
+}
 
 const dir = process.argv[2] ? (await import("node:path")).resolve(process.argv[2]) : process.cwd()
 

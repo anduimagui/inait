@@ -12,3 +12,10 @@ test("parses ssh config Host lines, skipping globs and managed blocks", async ()
   expect(hosts.every((h) => !h.includes("*") && !h.includes("!"))).toBe(true)
   expect(hosts.some((h) => h.startsWith("remote-work.boxd"))).toBe(false)
 })
+
+test("loadConfig defaults profiles to []", async () => {
+  const { loadConfig } = await import("../../src/config.ts")
+  const c = await loadConfig()
+  expect(Array.isArray(c.profiles)).toBe(true)
+  expect(c.profiles.every((p) => p.app && p.device)).toBe(true)
+})

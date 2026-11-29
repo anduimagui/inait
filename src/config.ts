@@ -22,16 +22,25 @@ export interface DeviceInfo {
   herdrSession?: string
 }
 
+// A profile pins one app to one device, so `inait <profile-slug>` skips the TUI.
+export interface ProfileInfo {
+  slug: string
+  app: string
+  device: string
+  dir?: string
+}
+
 export interface Config {
   devices: DeviceInfo[]
+  profiles: ProfileInfo[]
 }
 
 export async function loadConfig(): Promise<Config> {
   const file = Bun.file(CONFIG)
-  if (!(await file.exists())) return { devices: [] }
+  if (!(await file.exists())) return { devices: [], profiles: [] }
   try {
     const parsed = await file.json()
-    return { devices: parsed.devices ?? [] }
+    return { devices: parsed.devices ?? [], profiles: parsed.profiles ?? [] }
   } catch {
     throw new Error(`${CONFIG} is not valid JSON — fix or delete it, then retry.`)
   }

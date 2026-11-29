@@ -2,7 +2,7 @@
 // Plain-arg CLI to manage ~/.cache/inait/config.json (the only config file)
 // and to launch providers headlessly, mirroring the TUI launch path.
 import { spawnSync } from "node:child_process"
-import { CONFIG, RADAR_CACHE, type DeviceInfo, loadConfig, saveConfig, sshHosts } from "../config.ts"
+import { CONFIG, RADAR_CACHE, type DeviceInfo, type ProfileInfo, loadConfig, saveConfig, sshHosts } from "../config.ts"
 import { launchProvider } from "../launch.ts"
 import { defaultAction, type Application } from "../tui/actions.ts"
 
@@ -21,7 +21,11 @@ const usage = () =>
     `  add <slug> <name> [--ssh <alias>]   add a device\n` +
     `  test                probe each configured device\n` +
     `  launch <app-slug> [--dir <path>] [--device <slug>] [--dry-run]\n` +
-    `  path                print the config path`,
+    `  path                print the config path` +
+    `\n\nprofiles (pin app to device, launch with: bun src/tui/index.tsx <profile-slug>):` +
+    `\n  profile list` +
+    `\n  profile add <slug> <app-slug> <device-slug> [--dir <path>]` +
+    `\n  profile remove <slug>`,
   )
 
 async function main(): Promise<number> {
@@ -84,6 +88,48 @@ async function main(): Promise<number> {
         console.log(`${d.slug.padEnd(12)} ${ok ? "reachable" : "unreachable"}`)
       }
       return 0
+    }
+    case "profile": {
+      const sub = rest[0]
+      const config = await loadConfig()
+      if (sub === "list") {
+        for (const p of config.profiles) {
+          console.log(`${p.slug.padEnd(12)} ${p.app} on ${p.device}${p.dir ? `  dir:${p.dir}` : ""}`)
+        }
+        if (config.profiles.length === 0) console.log("(no profiles — use: profile add <slug> <app> <device>)")
+        return 0
+      }
+      if (sub === "remove") {
+        const slug = rest[1]
+        if (!slug) { usage(); return 1 }
+        await saveConfig({ ...config, profiles: config.profiles.filter((p) => p.slug !== slug) })
+        console.log(`Removed ${slug}`)
+        return 0
+      }
+      if (sub === "add") {
+        const [slug, appSlug, devSlug] = rest.slice(1)
+        if (!slug || !appSlug || !devSlug) { usage(); return 1 }
+        if (!/^[a-z0-9-]+$/.test(slug)) { console.error("slug must match [a-z0-9-]+"); return 1 }
+        const dirIdx = rest.indexOf("--dir")
+        const dir = dirIdx !== -1 ? rest[dirIdx + 1] : undefined
+        if (!config.devices.some((d) => d.slug === devSlug)) {
+          console.error(`No device '${devSlug}' in config — see: devices list`)
+          return 1
+        }
+        const radarCache = Bun.file(RADAR_CACHE)
+        if (!(await radarCache.exists())) { console.error(`No radar cache at ${RADAR_CACHE} — run inait once`); return 1 }
+        const apps: { slug: string }[] = (await radarCache.json()).collections.applications
+        if (!apps.some((a) => a.slug === appSlug)) {
+          console.error(`No application '${appSlug}' in the radar schema`)
+          return 1
+        }
+        const profile: ProfileInfo = { slug, app: appSlug, device: devSlug, ...(dir ? { dir } : {}) }
+        await saveConfig({ ...config, profiles: [...config.profiles.filter((p) => p.slug !== slug), profile] })
+        console.log(`Added profile ${slug}: ${appSlug} on ${devSlug}`)
+        return 0
+      }
+      usage()
+      return 1
     }
     case "path":
       console.log(CONFIG)
