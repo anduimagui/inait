@@ -1,36 +1,37 @@
 # inait
 
-TUI picker to open the current folder in one of the applications published in the
-Raggle Radar applications schema.
+Fullscreen TUI picker to open the current folder in one of the applications
+published in the Raggle Radar applications schema.
 
 ```sh
-inait [folder]
+inait [folder]      # after running ./install.sh, or: bun run tui [folder]
 ```
 
 - Fetches the published applications from `https://www.raggle.co/radar.json`
   (cached for 10 minutes at `~/.cache/inait-radar.json`).
-- fzf-selects among command launchers and path-based deeplinks
-  (open-folder / new-session / fallback).
-- Command launchers run with `{absolutePath}` substituted; deeplinks are
-  URL-encoded and opened with `open`.
 - Providers can override command handling with `src/<slug>/open.sh <absolutePath>
   <launcherTemplate>`. `src/t3-code/` connects to an already-running T3 Code
   server (`t3 project add` + `t3 app`, or the web origin when headless) instead
   of starting a second one.
 
-Install: `alias inait='bash <repo-path>/open-in-app.sh'`
+## Install
 
-## Fullscreen TUI (`src/tui`)
+```sh
+./install.sh    # writes ~/.local/bin/inait → the TUI launcher (bun install included)
+```
 
-OpenTUI replacement for the fzf picker (`bun run tui [folder]`):
+
+## TUI (`src/tui`)
 
 - **↑/↓** — navigate the AI providers (fetched from the same radar.json, same
   10-min cache); **type to search** by name or slug, **backspace** to unfilter
 - **←/→** — pick the device (`src/devices` config) to start it on
 - **Enter** — launch the provider's default open-folder action (`cd {absolutePath} && <tool>`
   preferred, then any command launcher, then a deeplink). Remote devices launch
-  through `ssh <host> --` (same absolute folder path assumed). Providers with
-  `src/<slug>/open.sh` overrides are honoured.
+  through `ssh -tt <host>` (with a per-device `remoteBase` path mapping).
+  Missing tools on the target device are detected first and can be installed
+  over SSH from a y/N prompt. Providers with `src/<slug>/open.sh` overrides
+  are honoured.
 - **q / Esc** — quit; the last chosen provider is remembered and sorted first.
 
 Tests: `bun test src/tui` (uses the opentui test renderer, no terminal needed).
