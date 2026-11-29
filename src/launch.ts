@@ -3,6 +3,7 @@
 import { basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { DeviceInfo } from "./config.ts"
+import { cloneRemoteRepository, planRemoteClone } from "./git.ts"
 import {
   installArgv,
   installPackage,
@@ -10,8 +11,6 @@ import {
   missingCheck,
   REMOTE_REPO_ROOTS,
   remoteRepoDir,
-  shellQuote,
-  sshArgv,
   type Action,
   type Application,
 } from "./tui/actions.ts"
@@ -25,52 +24,42 @@ export interface LaunchRequest {
   dryRun?: boolean
 }
 
-/** Reads the local repository's origin URL without printing credentials or errors. */
-async function gitOrigin(dir: string): Promise<string | undefined> {
-  const proc = Bun.spawn(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" })
-  const [output, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
-  return code === 0 ? output.trim() || undefined : undefined
-}
-
-/** Uses the first existing remote clone root; defaults to ~/LOCAL/Github. */
-async function remoteCloneRoot(ssh: string): Promise<string> {
-  const script =
-    `for root in ${REMOTE_REPO_ROOTS.join(" ")}; do ` +
-    `[ -d "$root" ] && echo "$root" && exit 0; done; ` +
-    `echo "$HOME/LOCAL/Github"`
-  const proc = Bun.spawn(sshArgv(ssh, script), { stdout: "pipe", stderr: "ignore" })
-  const output = (await new Response(proc.stdout).text()).trim().split("\n")[0]
-  return output || "$HOME/LOCAL/Github"
-}
-
 export async function launchProvider({ app, action, dir, device, dryRun = false }: LaunchRequest): Promise<number> {
   const ssh = device.ssh
   if (ssh) {
     let found = await remoteRepoDir(dir, ssh)
     if (!found) {
       const repo = basename(dir)
-      const [origin, root] = await Promise.all([gitOrigin(dir), remoteCloneRoot(ssh)])
-      const target = `${root}/${repo}`
+      let plan
+      try {
+        plan = await planRemoteClone(dir, ssh)
+      } catch (error) {
+        console.error(`\x1b[1;31m✗ cannot clone automatically:\x1b[0m ${error instanceof Error ? error.message : error}`)
+        return 1
+      }
+      const { origin, target } = plan
+      const roots = REMOTE_REPO_ROOTS.map((r) => r.replace("$HOME", "~"))
       console.log(
         `No clone of \`${repo}\` found on ${ssh}.\n` +
-        `  Searched: ${REMOTE_REPO_ROOTS.map((r) => r.replace("$HOME", "~")).join(" ")}`,
+        `  Searched:\n` +
+        `    ${roots.slice(0, 4).join(" ")}\n` +
+        `    ${roots.slice(4).join(" ")}`,
       )
       if (!origin) {
         console.error(`\x1b[1;31m✗ cannot clone automatically:\x1b[0m local repository has no \`origin\` remote.`)
         return 1
       }
       if (dryRun) {
-        console.log(`Would offer to clone ${origin} into ${ssh}:${target}`)
+        console.log(`Would offer to clone:\n  Origin: ${origin}\n  Target: ${ssh}:${target}`)
         console.log("dry-run ok")
         return 0
       }
-      if (!(await askYesNo(`  Clone ${origin} into ${ssh}:${target} now?`))) {
+      if (!(await askYesNo(`\n  Origin: ${origin}\n  Target: ${ssh}:${target}\n\n  Clone this repository now?`))) {
         console.error(`  Clone declined. Clone or sync the repository on ${ssh}, then retry.`)
         return 1
       }
       console.log(`\x1b[1;36m→ Cloning into ${ssh}:${target}\x1b[0m`)
-      const script = `mkdir -p ${shellQuote(root)} && git clone -- ${shellQuote(origin)} ${shellQuote(target)}`
-      const code = await runInherit(sshArgv(ssh, script, true))
+      const code = await cloneRemoteRepository(plan, ssh)
       if (code !== 0) {
         console.error(`\x1b[1;31m✗ clone failed (exit ${code})\x1b[0m`)
         return code
