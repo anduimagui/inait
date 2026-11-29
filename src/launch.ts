@@ -3,15 +3,13 @@
 import { basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { DeviceInfo } from "./config.ts"
-import { cloneRemoteRepository, planRemoteClone } from "./git.ts"
+import { cloneRemoteRepository, planRemoteClone, REMOTE_REPO_ROOTS, remoteRepoDir } from "./git.ts"
 import { shellQuote, sshArgv } from "./tui/actions.ts"
 import {
   installArgv,
   installPackage,
   launchArgv,
   missingCheck,
-  REMOTE_REPO_ROOTS,
-  remoteRepoDir,
   type Action,
   type Application,
 } from "./tui/actions.ts"

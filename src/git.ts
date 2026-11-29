@@ -1,8 +1,9 @@
 // Git operations shared by the TUI and devices CLI.
 // GitHub credentials come from the local `gh` login and cross SSH only through
 // stdin. Tokens never appear in arguments, logs, remote files, or the repo URL.
-import { basename } from "node:path"
-import { REMOTE_REPO_ROOTS, shellQuote, sshArgv } from "./tui/actions.ts"
+import { basename, join } from "node:path"
+import { INAIT_DIR, ensureDir } from "./config.ts"
+import { shellQuote, sshArgv } from "./tui/actions.ts"
 
 export interface RemoteClonePlan {
   origin: string
@@ -10,11 +11,58 @@ export interface RemoteClonePlan {
   target: string
 }
 
+/** Common clone roots searched on remote machines when mapping a local repo dir. */
+export const REMOTE_REPO_ROOTS = [
+  "$HOME/LOCAL/Github", "$HOME/Documents/GitHub", "$HOME/GitHub", "$HOME/git",
+  "$HOME/src", "$HOME/repos", "$HOME/code", "$HOME/dev", "$HOME/Projects", "$HOME/projects",
+]
+
+/** Extracts `owner/repo` from a git remote URL (https or ssh); undefined when unrecognized. */
+export function repoSlugFromUrl(url: string): string | undefined {
+  const match = url.match(/[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/)
+  return match ? `${match[1]}/${match[2]}` : undefined
+}
+
 /** Reads the local repository's origin URL. */
-async function gitOrigin(dir: string): Promise<string | undefined> {
+export async function localGitOrigin(dir: string): Promise<string | undefined> {
   const proc = Bun.spawn(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" })
   const [output, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
   return code === 0 ? output.trim() || undefined : undefined
+}
+
+/** Remote shell script: echo the first complete git checkout whose origin matches `slug`
+ *  (falls back to matching the directory name `repo`), preferring `cached`. */
+export function remoteFindScript(repo: string, cached?: string, slug?: string): string {
+  const search =
+    `for root in ${REMOTE_REPO_ROOTS.join(" ")}; do ` +
+    `[ -d "$root" ] || continue; ` +
+    `p=$(find "$root" -maxdepth 4 -name .git -type d 2>/dev/null | while read -r g; do ` +
+    `d=$(dirname "$g"); git -C "$d" rev-parse --verify HEAD >/dev/null 2>&1 || continue; ` +
+    `u=$(git -C "$d" config --get remote.origin.url 2>/dev/null); ` +
+    (slug
+      ? `case "$u" in *${shellQuote(slug)}*) echo "$d"; break;; esac; `
+      : `case "$(basename "$d")" in ${shellQuote(repo)}) echo "$d"; break;; esac; `) +
+    `done); ` +
+    `[ -n "$p" ] && echo "$p" && break; done`
+  return cached
+    ? `if git -C ${shellQuote(cached)} rev-parse --verify HEAD >/dev/null 2>&1; then echo ${shellQuote(cached)}; else ${search}; fi`
+    : search
+}
+
+/** Finds where `dir`'s repo is cloned on a remote device; caches the hit per host. */
+export async function remoteRepoDir(dir: string, ssh: string): Promise<string | undefined> {
+  ensureDir()
+  const repo = basename(dir)
+  const slug = repoSlugFromUrl((await localGitOrigin(dir)) ?? "")
+  const cacheFile = join(INAIT_DIR, `remote-${ssh.replaceAll(/[^\w.-]/g, "_")}.json`)
+  const cache: Record<string, string> = await Bun.file(cacheFile).json().catch(() => ({}))
+  const proc = Bun.spawn(sshArgv(ssh, remoteFindScript(repo, cache[repo], slug)), { stdout: "pipe", stderr: "ignore" })
+  const found = (await new Response(proc.stdout).text()).trim().split("\n")[0] || undefined
+  if (found && found !== cache[repo]) {
+    cache[repo] = found
+    await Bun.write(cacheFile, JSON.stringify(cache, null, 2) + "\n")
+  }
+  return found
 }
 
 /** Uses the first existing remote clone root; defaults to ~/LOCAL/Github. */
@@ -29,7 +77,7 @@ async function remoteCloneRoot(ssh: string): Promise<string> {
 }
 
 export async function planRemoteClone(dir: string, ssh: string): Promise<RemoteClonePlan> {
-  const [origin, root] = await Promise.all([gitOrigin(dir), remoteCloneRoot(ssh)])
+  const [origin, root] = await Promise.all([localGitOrigin(dir), remoteCloneRoot(ssh)])
   if (!origin) throw new Error("Local repository has no `origin` remote.")
   return { origin, root, target: `${root}/${basename(dir)}` }
 }
