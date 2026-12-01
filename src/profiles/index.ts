@@ -9,7 +9,8 @@ import { devices, radar } from "../tui/app.tsx"
 export async function launchProfile(slug: string, opts: { dryRun?: boolean } = {}): Promise<number> {
   const profile = await loadConfig().then((c) => c.profiles.find((p) => p.slug === slug))
   if (!profile) {
-    console.error(`No profile '${slug}' — see: bun src/devices/cli.ts profile list`)
+    console.error(`No profile '${slug}' in inait — run to list profiles:`)
+    console.error(`  inait profile list`)
     return 1
   }
   const apps: Application[] = (await radar()).filter((a) => defaultAction(a))
