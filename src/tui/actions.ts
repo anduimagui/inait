@@ -1,7 +1,9 @@
 // Pure helpers to pick launch actions from the published Raggle Radar applications schema.
 // Mirrors the filtering that open-in-app.sh did with jq.
-import { INAIT_DIR, ensureDir } from "../config.ts"
+import { INAIT_DIR, ensureDir, type Launcher, type Action, type Application } from "../config.ts"
 import { basename, join } from "node:path"
+
+export type { Launcher, Action, Application }
 
 /** Dedicated control path: inait's ssh calls share one authenticated connection per host.
  *  The master is reused for 10 minutes. On macOS, UseKeychain also stores

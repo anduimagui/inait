@@ -1,9 +1,9 @@
 // Git operations shared by the TUI and devices CLI.
 // GitHub credentials come from the local `gh` login and cross SSH only through
 // stdin. Tokens never appear in arguments, logs, remote files, or the repo URL.
-import { basename, join } from "node:path"
-import { INAIT_DIR, ensureDir } from "./config.ts"
+import { basename } from "node:path"
 import { shellQuote, sshArgv } from "./tui/actions.ts"
+import { loadConfig, saveConfig } from "./config.ts"
 
 export interface RemoteClonePlan {
   origin: string
@@ -49,18 +49,16 @@ export function remoteFindScript(repo: string, cached?: string, slug?: string): 
     : search
 }
 
-/** Finds where `dir`'s repo is cloned on a remote device; caches the hit per host. */
+/** Finds where `dir`'s repo is cloned on a remote device; caches the hit per host in config.json. */
 export async function remoteRepoDir(dir: string, ssh: string): Promise<string | undefined> {
-  ensureDir()
   const repo = basename(dir)
   const slug = repoSlugFromUrl((await localGitOrigin(dir)) ?? "")
-  const cacheFile = join(INAIT_DIR, `remote-${ssh.replaceAll(/[^\w.-]/g, "_")}.json`)
-  const cache: Record<string, string> = await Bun.file(cacheFile).json().catch(() => ({}))
+  const config = await loadConfig()
+  const cache = config.repoDirs?.[ssh] ?? {}
   const proc = Bun.spawn(sshArgv(ssh, remoteFindScript(repo, cache[repo], slug)), { stdout: "pipe", stderr: "ignore" })
   const found = (await new Response(proc.stdout).text()).trim().split("\n")[0] || undefined
   if (found && found !== cache[repo]) {
-    cache[repo] = found
-    await Bun.write(cacheFile, JSON.stringify(cache, null, 2) + "\n")
+    await saveConfig({ ...config, repoDirs: { ...(config.repoDirs ?? {}), [ssh]: { ...cache, [repo]: found } } })
   }
   return found
 }

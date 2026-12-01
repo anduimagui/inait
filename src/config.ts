@@ -7,7 +7,9 @@ import { join } from "node:path"
 
 export const INAIT_DIR = join(homedir(), ".cache", "inait")
 export const CONFIG = join(INAIT_DIR, "config.json")
+// Radar cache sits alongside config.json — third-party data, not user config.
 export const RADAR_CACHE = join(INAIT_DIR, "radar.json")
+// Legacy pre-config.json location of the last-provider preference; migrated into config.json.
 export const LAST_PROVIDER = join(INAIT_DIR, "last-provider")
 
 ensureDir()
@@ -22,6 +24,26 @@ export interface DeviceInfo {
   herdrSession?: string
 }
 
+// Shared data shapes for the cached Raggle Radar applications schema.
+export interface Launcher {
+  id: string
+  kind: string
+  intent?: string
+  urlTemplate: string
+  variables?: { key: string }[]
+}
+export interface Action {
+  id?: string
+  kind: "command" | "deeplink"
+  template: string // urlTemplate, {absolutePath} placeholder
+}
+export interface Application {
+  slug: string
+  name: string
+  launchers?: Launcher[]
+  deeplinks?: Launcher[]
+}
+
 // A profile pins one app to one device, so `inait <profile-slug>` skips the TUI.
 export interface ProfileInfo {
   slug: string
@@ -33,6 +55,10 @@ export interface ProfileInfo {
 export interface Config {
   devices: DeviceInfo[]
   profiles: ProfileInfo[]
+  // Last provider chosen in the TUI, so it sorts first next time.
+  lastProvider?: string
+  // Where each repo was last found on each remote device, keyed by ssh alias.
+  repoDirs?: Record<string, Record<string, string>>
 }
 
 export async function loadConfig(): Promise<Config> {
@@ -40,15 +66,21 @@ export async function loadConfig(): Promise<Config> {
   if (!(await file.exists())) return { devices: [], profiles: [] }
   try {
     const parsed = await file.json()
-    return { devices: parsed.devices ?? [], profiles: parsed.profiles ?? [] }
+    return {
+      devices: parsed.devices ?? [],
+      profiles: parsed.profiles ?? [],
+      lastProvider: parsed.lastProvider,
+      repoDirs: parsed.repoDirs,
+    }
   } catch {
     throw new Error(`${CONFIG} is not valid JSON — fix or delete it, then retry.`)
   }
 }
 
-export async function saveConfig(config: Config): Promise<void> {
+export async function saveConfig(config: Config): Promise<Config> {
   ensureDir()
   await Bun.write(CONFIG, JSON.stringify(config, null, 2) + "\n")
+  return config
 }
 
 // SSH aliases from ~/.ssh/config — the source for `add --ssh <alias>`.

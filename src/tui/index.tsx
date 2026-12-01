@@ -4,7 +4,7 @@
 // Enter: launch. q/Esc: quit. Last chosen provider is remembered. See README.md.
 import { createCliRenderer } from "@opentui/core"
 import { createRoot } from "@opentui/react"
-import { LAST_PROVIDER } from "../config.ts"
+import { LAST_PROVIDER, loadConfig, saveConfig } from "../config.ts"
 import { launchProfile } from "../profiles/index.ts"
 import { launchProvider } from "../launch.ts"
 import { defaultAction } from "./actions.ts"
@@ -27,8 +27,16 @@ if (process.argv[2] && !process.argv[2].startsWith("-") && !(await Bun.file(proc
 const dir = process.argv[2] ? (await import("node:path")).resolve(process.argv[2]) : process.cwd()
 
 const apps: Awaited<ReturnType<typeof radar>> = (await radar()).filter((a) => defaultAction(a))
-let last = ""
-try { last = (await Bun.file(LAST_PROVIDER).text()).trim() } catch {}
+const config = await loadConfig()
+let last = config.lastProvider ?? ""
+// One-time migration: the preference used to live in a separate text file.
+if (!last) {
+  try {
+    last = (await Bun.file(LAST_PROVIDER).text()).trim()
+    await saveConfig({ ...config, lastProvider: last })
+    await Bun.$`rm -f ${LAST_PROVIDER}`.quiet()
+  } catch {}
+}
 apps.sort((a, b) => (a.slug === last ? -1 : b.slug === last ? 1 : 0))
 
 const renderer = await createCliRenderer()
@@ -39,7 +47,8 @@ createRoot(renderer).render(
     dir={dir}
     onLaunch={(app, action, device) => {
       void (async () => {
-        await Bun.write(LAST_PROVIDER, app.slug + "\n")
+        const current = await loadConfig()
+        await saveConfig({ ...current, lastProvider: app.slug })
         // Release the terminal before SSH prompts or the interactive child starts.
         await renderer.destroy()
         process.exit(await launchProvider({ app, action, dir, device }))

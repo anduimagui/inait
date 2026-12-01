@@ -2,7 +2,7 @@
 // Plain-arg CLI to manage ~/.cache/inait/config.json (the only config file)
 // and to launch providers headlessly, mirroring the TUI launch path.
 import { spawnSync } from "node:child_process"
-import { CONFIG, RADAR_CACHE, type DeviceInfo, type ProfileInfo, loadConfig, saveConfig, sshHosts } from "../config.ts"
+import { CONFIG, RADAR_CACHE, type Application, type DeviceInfo, type ProfileInfo, loadConfig, saveConfig, sshHosts } from "../config.ts"
 import { launchProvider } from "../launch.ts"
 import { defaultAction, type Application } from "../tui/actions.ts"
 
