@@ -15,6 +15,7 @@ async function render() {
       apps={apps}
       devs={devs}
       dir="/tmp/proj"
+      online={new Map([["local", true], ["omarchy", true], ["mac-studio", true], ["macbook-pro", false]])}
       onLaunch={(app, _action, dev) => launched.push({ app: app.slug, dev: dev.slug })}
     />,
     { width: 80, height: 24 },
@@ -39,7 +40,7 @@ test("renders providers (windowed), devices, and footer without overlap", async 
   const frame = setup.captureCharFrame()
   // first window of providers is visible
   for (const a of apps.slice(0, 10)) expect(frame).toContain(a.name)
-  for (const d of devs) expect(frame).toContain(d.name)
+  for (const d of devs.filter((x) => !x.ssh)) expect(frame).toContain(d.name) // "This device" only — offline remote hidden
   expect(frame).toContain("Open /tmp/proj in")
   expect(frame).toContain("type to search · enter: open · left/right: device · q: quit")
   // no overflow: the device label appears exactly once
@@ -54,7 +55,7 @@ test("down arrows scroll the window; right moves device; enter launches", async 
   await setup.waitForVisualIdle()
   expect(setup.captureCharFrame()).toContain(apps[apps.length - 1]!.name)
   await press("right")
-  await setup.waitForFrame((f) => f.includes(`[${devs[1]!.name}]`))
+  await setup.waitForFrame((f) => f.includes(`[✓ ${devs[1]!.name}]`))
   await press("enter")
   await setup.waitForVisualIdle()
   expect(launched).toEqual([{ app: apps[apps.length - 1]!.slug, dev: devs[1]!.slug }])
@@ -77,5 +78,20 @@ test("typing filters providers; backspace unfilters", async () => {
   })
   await setup.waitForVisualIdle()
   expect(setup.captureCharFrame()).toContain("Amp")
+  await setup.dispose()
+})
+
+test("offline device is hidden and left/right skips it", async () => {
+  const { setup, press } = await render()
+  await setup.waitForVisualIdle()
+  expect(setup.captureCharFrame()).not.toContain("macbook-pro")
+  // cycle right repeatedly: selection must never land on the hidden offline device
+  for (let i = 0; i < 6; i++) {
+    await press("right")
+    const frame = setup.captureCharFrame()
+    expect(frame).not.toContain("macbook-pro")
+  }
+  // wraps through every online device (incl. back to This device)
+  expect(setup.captureCharFrame()).toContain("This device")
   await setup.dispose()
 })

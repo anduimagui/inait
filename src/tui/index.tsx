@@ -6,8 +6,17 @@ import { createCliRenderer } from "@opentui/core"
 import { createRoot } from "@opentui/react"
 import { LAST_PROVIDER } from "../config.ts"
 import { launchProfile } from "../profiles/index.ts"
+import { launchProvider } from "../launch.ts"
 import { defaultAction } from "./actions.ts"
 import { App, devices, radar } from "./app.tsx"
+
+// OpenTUI's minified chunks can throw with no visible stack; route every
+// failure through console.error so crashes leave a readable trace.
+process.on("unhandledRejection", (e) => console.error("inait unhandledRejection:", e))
+process.on("uncaughtException", (e) => {
+  console.error("inait uncaughtException:", e)
+  process.exit(1)
+})
 
 // `inait <profile-slug>` pins the session: launch that profile's app on its device, no TUI.
 // `bun src/tui/index.tsx <dir>` opens the TUI against that directory as before.
