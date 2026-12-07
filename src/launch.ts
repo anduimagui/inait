@@ -10,6 +10,7 @@ import {
   installPackage,
   launchArgv,
   missingCheck,
+  REMOTE_CONTROL_FLAG,
   type Action,
   type Application,
 } from "./tui/actions.ts"
@@ -21,9 +22,13 @@ export interface LaunchRequest {
   dir: string
   device: DeviceInfo
   dryRun?: boolean
+  prompt?: string // optional initial prompt/query for the provider
+  cont?: boolean // resume the most recent session in dir
 }
 
-export async function launchProvider({ app, action, dir, device, dryRun = false }: LaunchRequest): Promise<number> {
+export async function launchProvider(opts: LaunchRequest): Promise<number> {
+  let { dir } = opts
+  const { app, action, device, dryRun = false, prompt, cont = false } = opts
   const ssh = device.ssh
   if (ssh) {
     let found = await remoteRepoDir(dir, ssh)
@@ -75,6 +80,13 @@ export async function launchProvider({ app, action, dir, device, dryRun = false 
 
   console.log(`\x1b[1;36m→ Running ${app.name} on ${device.name}${ssh ? ` [${ssh}]` : ""}\x1b[0m  (${dir})`)
   console.log(`\x1b[2m  ${action.kind}: ${action.template}\x1b[0m`)
+
+  // command suffix: remote-control flag, session resume, initial prompt
+  const suffix = [
+    REMOTE_CONTROL_FLAG[app.slug],
+    cont ? "-c" : "",
+    prompt ? shellQuote(prompt) : "",
+  ].filter(Boolean).join(" ")
 
   // Provider override, e.g. src/apps/t3-code/open.sh reconnects to a running T3 Code server.
   const override = fileURLToPath(new URL(`./apps/${app.slug}/open.sh`, import.meta.url))
@@ -129,9 +141,11 @@ export async function launchProvider({ app, action, dir, device, dryRun = false 
       argv = sshArgv(ssh, script, true)
     }
   } else {
-    argv = launchArgv(action, dir, ssh)
+    argv = launchArgv(action, dir, ssh, suffix || undefined)
   }
   console.log(`\x1b[2m  exec: ${argv.join(" ")}\x1b[0m`)
+  // how to reconnect to this session later (same dir, last session)
+  console.log(`\x1b[2m  reconnect: inait ${app.slug}${ssh ? ` @${device.slug}` : ""} ${dir} --continue\x1b[0m`)
   if (dryRun) {
     console.log("dry-run ok")
     return 0

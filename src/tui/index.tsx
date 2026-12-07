@@ -8,6 +8,7 @@ import { LAST_PROVIDER, loadConfig, saveConfig } from "../config.ts"
 import { launchProfile } from "../profiles/index.ts"
 import { launchProvider } from "../launch.ts"
 import { defaultAction } from "./actions.ts"
+import { parseCli } from "./cli.ts"
 import { App, devices, radar } from "./app.tsx"
 
 // OpenTUI's minified chunks can throw with no visible stack; route every
@@ -18,10 +19,42 @@ process.on("uncaughtException", (e) => {
   process.exit(1)
 })
 
-// `inait <profile-slug>` pins the session: launch that profile's app on its device, no TUI.
-// `bun src/tui/index.tsx <dir>` opens the TUI against that directory as before.
-if (process.argv[2] && !process.argv[2].startsWith("-") && !(await Bun.file(process.argv[2]).exists())) {
-  process.exit(await launchProfile(process.argv[2], { dryRun: process.argv.includes("--dry-run") }))
+// Quick-launch forms:
+//   `inait <profile-slug>` — pinned app+device (skips the TUI)
+//   `inait <app-slug> [@device] [dir]` — e.g. `inait claude @macbook-pro-ts /repo`
+const args = process.argv.slice(2)
+if (args[0] && !args[0].startsWith("-") && !(await Bun.file(args[0]).exists())) {
+  process.exit(await quickLaunch(args, process.argv.includes("--dry-run")))
+}
+
+/** Parse + run a profile or short CLI launch; never returns to the TUI. */
+async function quickLaunch(args: string[], dryRun: boolean): Promise<number> {
+  const allApps = (await radar()).filter((a) => defaultAction(a))
+  const positional = args.filter((a) => !a.startsWith("-"))
+  const parsed = parseCli(allApps.map((a) => a.slug), positional)
+  if (!parsed) return launchProfile(args[0]!, { dryRun })
+  const app = allApps.find((a) => a.slug === parsed.app)
+  if (!app) {
+    console.error(`No application '${parsed.app}' in the radar schema`)
+    return 1
+  }
+  const devs = await devices()
+  const device = parsed.device
+    ? devs.find((d) => d.slug === parsed.device)
+    : devs[0]!
+  if (!device) {
+    console.error(`No device '${parsed.device}' in inait config — known: ${devs.map((d) => d.slug).join(", ")}`)
+    return 1
+  }
+  return launchProvider({
+    app,
+    action: defaultAction(app)!,
+    dir: parsed.dir ? (await import("node:path")).resolve(parsed.dir) : process.cwd(),
+    device,
+    dryRun,
+    prompt: parsed.prompt,
+    cont: parsed.cont,
+  })
 }
 
 const dir = process.argv[2] ? (await import("node:path")).resolve(process.argv[2]) : process.cwd()

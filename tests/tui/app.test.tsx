@@ -42,7 +42,7 @@ test("renders providers (windowed), devices, and footer without overlap", async 
   for (const a of apps.slice(0, 10)) expect(frame).toContain(a.name)
   for (const d of devs.filter((x) => !x.ssh)) expect(frame).toContain(d.name) // "This device" only — offline remote hidden
   expect(frame).toContain("Open /tmp/proj in")
-  expect(frame).toContain("type to search · enter: open · left/right: device · q: quit")
+  expect(frame).toContain("type to search · enter: open · ←/→ device · ctrl+y: copy cmd · q: quit")
   // no overflow: the device label appears exactly once
   expect(frame.split("Device (left/right)").length - 1).toBe(1)
   await setup.dispose()

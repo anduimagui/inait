@@ -3,6 +3,7 @@ import { useKeyboard } from "@opentui/react"
 import { useEffect, useRef, useState } from "react"
 import { RADAR_CACHE, type DeviceInfo, loadConfig } from "../config.ts"
 import { defaultAction, type Action, type Application } from "./actions.ts"
+import { shortCommand } from "./cli.ts"
 
 export async function radar(): Promise<Application[]> {
   const file = Bun.file(RADAR_CACHE)
@@ -41,6 +42,22 @@ export function sshAvailable(ssh: string): Promise<boolean> {
   })
 }
 
+/** Copy text to the system clipboard via the first available tool. */
+export async function copyText(text: string): Promise<boolean> {
+  const bins = process.platform === "darwin"
+    ? [["pbcopy"]]
+    : [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]]
+  for (const [bin, ...args] of bins) {
+    if (Bun.spawnSync(["which", bin!]).exitCode !== 0) continue
+    const p = Bun.spawn([bin!, ...args], { stdin: "pipe", stdout: "ignore", stderr: "ignore" })
+    // spawnSync's `input` never reaches pbcopy; write+end the pipe explicitly
+    p.stdin!.write(text)
+    p.stdin!.end()
+    return (await p.exited) === 0
+  }
+  return false
+}
+
 export function App(props: {
   apps: Application[]
   devs: DeviceInfo[]
@@ -53,6 +70,7 @@ export function App(props: {
   const [app, setApp] = useState(apps[0]!)
   const [dev, setDev] = useState(devs[0]!)
   const [query, setQuery] = useState("")
+  const [copied, setCopied] = useState(false)
   const [onlineState, setOnline] = useState<Map<string, boolean>>(new Map())
   // reachability probe: one ssh per remote device, shown as ✓/✗ next to each name
   const online = props.online ?? onlineState
@@ -84,6 +102,10 @@ export function App(props: {
     else if (key.name === "return" || key.name === "enter") {
       if (dev.ssh && online.get(dev.slug) === false) return // offline remote: enter does nothing, status shows why
       onLaunch(app, defaultAction(app)!, dev)
+    }
+    else if (key.name === "y" && (key.ctrl || key.meta)) {
+      // copy the short launch command (inait re-expands the ssh details)
+      if (app) void copyText(shortCommand(app.slug, dev.slug === "local" ? undefined : dev.slug, dir)).then(setCopied)
     }
     else if (key.name === "escape") process.exit(0)
     else if (key.name === "q" && !query) process.exit(0)
@@ -132,8 +154,8 @@ export function App(props: {
         }).join("  ")}`}
         style={{ fg: "black" }}
       />
-      <text content={`default action: ${defaultAction(app)?.template ?? "—"}`} style={{ fg: "gray" }} />
-      <text content="type to search · enter: open · left/right: device · q: quit" style={{ fg: "yellow" }} />
+      <text content={`default action: ${defaultAction(app)?.template ?? "—"}${copied ? "  copied to clipboard ✓" : ""}`} style={{ fg: "gray" }} />
+      <text content="type to search · enter: open · ←/→ device · ctrl+y: copy cmd · q: quit" style={{ fg: "yellow" }} />
     </box>
   )
 }

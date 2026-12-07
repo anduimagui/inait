@@ -49,15 +49,30 @@ export function remoteFindScript(repo: string, cached?: string, slug?: string): 
     : search
 }
 
+/** Remote shell: prints the dir's git origin URL (empty when absent). */
+function remoteOriginScript(dir: string): string {
+  return `git -C ${shellQuote(dir)} config --get remote.origin.url`
+}
+
 /** Finds where `dir`'s repo is cloned on a remote device; caches the hit per host in config.json. */
 export async function remoteRepoDir(dir: string, ssh: string): Promise<string | undefined> {
   const repo = basename(dir)
   const slug = repoSlugFromUrl((await localGitOrigin(dir)) ?? "")
+  const match = slug
+    ? (origin: string | undefined) => origin?.includes(slug)
+    : (origin: string | undefined) => origin === undefined && false // basename matching handled by the search script
   const config = await loadConfig()
   const cache = config.repoDirs?.[ssh] ?? {}
-  const proc = Bun.spawn(sshArgv(ssh, remoteFindScript(repo, cache[repo], slug)), { stdout: "pipe", stderr: "ignore" })
+  const cached = cache[repo]
+  // never trust a cached hit blindly: stale mappings (moved/renamed repos) must re-verify
+  if (cached) {
+    const proc = Bun.spawn(sshArgv(ssh, remoteOriginScript(cached)), { stdout: "pipe", stderr: "ignore" })
+    const [origin, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
+    if (code === 0 && match(origin.trim())) return cached
+  }
+  const proc = Bun.spawn(sshArgv(ssh, remoteFindScript(repo, undefined, slug)), { stdout: "pipe", stderr: "ignore" })
   const found = (await new Response(proc.stdout).text()).trim().split("\n")[0] || undefined
-  if (found && found !== cache[repo]) {
+  if (found && found !== cached) {
     await saveConfig({ ...config, repoDirs: { ...(config.repoDirs ?? {}), [ssh]: { ...cache, [repo]: found } } })
   }
   return found

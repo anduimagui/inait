@@ -78,15 +78,19 @@ export function shellQuote(s: string): string {
 // bins in PATH — add the common tool locations to every remote script.
 export const REMOTE_PATH_FIX = 'PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"; export PATH; '
 
-/** argv to run an action for a device. Remote devices are reached via ssh. */
-export function launchArgv(action: Action, dir: string, ssh?: string): string[] {
+/** argv to run an action for a device. Remote devices are reached via ssh.
+ *  `suffix` is appended to the command template, pre-quoted by the caller. */
+export function launchArgv(action: Action, dir: string, ssh?: string, suffix?: string): string[] {
   if (action.kind === "deeplink") return ["open", fetchUrl(action.template, dir)]
-  const cmd = action.template.replace("{absolutePath}", dir)
+  const cmd = action.template.replace("{absolutePath}", dir) + (suffix ? ` ${suffix}` : "")
   // bash -lc: login shell picks up /etc/paths (homebrew etc.) over ssh;
   // tty (-tt) forces a remote TTY so interactive CLIs (claude etc.) don't drop
   // into print mode and hang waiting on stdin.
   return ssh ? sshArgv(ssh, cmd, true) : ["bash", "-c", cmd]
 }
+
+/** Providers whose interactive sessions support remote control (phone access). */
+export const REMOTE_CONTROL_FLAG: Record<string, string> = { claude: "--remote-control" }
 
 /** The binary a command action runs first (e.g. `claude` from `cd {x} && claude`). */
 export function commandBinary(template: string): string | undefined {
