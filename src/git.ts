@@ -40,7 +40,8 @@ export function remoteFindScript(repo: string, cached?: string, slug?: string): 
     `d=$(dirname "$g"); git -C "$d" rev-parse --verify HEAD >/dev/null 2>&1 || continue; ` +
     `u=$(git -C "$d" config --get remote.origin.url 2>/dev/null); ` +
     (slug
-      ? `case "$u" in *${shellQuote(slug)}*) echo "$d"; break;; esac; `
+      // exact owner/repo match: slug must start the final path segment and end the URL (ssh URLs use `:`, https use `/`)
+      ? `case "$u" in *[/:]${shellQuote(slug)}.git|*[/:]${shellQuote(slug)}) echo "$d"; break;; esac; `
       : `case "$(basename "$d")" in ${shellQuote(repo)}) echo "$d"; break;; esac; `) +
     `done); ` +
     `[ -n "$p" ] && echo "$p" && break; done`
@@ -59,7 +60,9 @@ export async function remoteRepoDir(dir: string, ssh: string): Promise<string | 
   const repo = basename(dir)
   const slug = repoSlugFromUrl((await localGitOrigin(dir)) ?? "")
   const match = slug
-    ? (origin: string | undefined) => origin?.includes(slug)
+    // exact owner/repo match: final path segment ends in slug or slug.git (ssh URLs use `:`, https use `/`)
+    ? (origin: string | undefined) =>
+        !!origin && new RegExp(`[/:]${slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\.git)?$`).test(origin)
     : (origin: string | undefined) => origin === undefined && false // basename matching handled by the search script
   const config = await loadConfig()
   const cache = config.repoDirs?.[ssh] ?? {}
