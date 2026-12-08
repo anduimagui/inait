@@ -11,6 +11,7 @@ import {
   launchArgv,
   missingCheck,
   REMOTE_CONTROL_FLAG,
+  tmuxSessionName,
   type Action,
   type Application,
 } from "./tui/actions.ts"
@@ -24,6 +25,15 @@ export interface LaunchRequest {
   dryRun?: boolean
   prompt?: string // optional initial prompt/query for the provider
   cont?: boolean // resume the most recent session in dir
+}
+
+/** Remote shell that installs Node.js+npm via apt (sudo when not root); fails loudly elsewhere. */
+export function nodeBootstrapCmd(where: string): string {
+  return (
+    `if [ "$(id -u)" = 0 ]; then SUDO=""; else SUDO="sudo"; fi; ` +
+    `command -v apt-get >/dev/null || { echo "no apt-get: install Node.js manually on ${where}" >&2; exit 1; }; ` +
+    "$SUDO apt-get update -qq && $SUDO apt-get install -y nodejs npm"
+  )
 }
 
 export async function launchProvider(opts: LaunchRequest): Promise<number> {
@@ -107,6 +117,28 @@ export async function launchProvider(opts: LaunchRequest): Promise<number> {
           `  (provider action: ${action.id})`,
         )
         if (await askYesNo(`  Install \`${pkg}\` on ${where} via npm now?`)) {
+          // npm itself may be missing (fresh VPS): bootstrap Node first, via apt
+          if (ssh) {
+            const npm = Bun.spawn(sshArgv(ssh, "command -v npm >/dev/null"), { stdout: "ignore", stderr: "ignore" })
+            if ((await npm.exited) !== 0) {
+              if (!(await askYesNo(`  \`npm\` is missing on ${where} — install Node.js there via apt first?`))) {
+                console.error(`  Install Node.js on ${where} yourself, then retry.`)
+                return 1
+              }
+              console.log(`\x1b[1;36m→ Installing Node.js on ${where} [${ssh}]\x1b[0m`)
+              const nodeCode = await runInherit(sshArgv(ssh, nodeBootstrapCmd(where), true))
+              if (nodeCode !== 0) {
+                console.error(`\x1b[1;31m✗ Node.js install failed (exit ${nodeCode})\x1b[0m — install Node.js on ${where} manually, then retry.`)
+                return nodeCode
+              }
+              const npmRecheck = Bun.spawn(sshArgv(ssh, "command -v npm >/dev/null"), { stdout: "ignore", stderr: "ignore" })
+              if ((await npmRecheck.exited) !== 0) {
+                console.error(`\x1b[1;31m✗ npm still not found on ${where} after Node.js install\x1b[0m — check PATH there, then retry.`)
+                return 1
+              }
+              console.log(`\x1b[1;32m✓ Node.js installed on ${where}\x1b[0m`)
+            }
+          }
           console.log(`\x1b[1;36m→ Installing ${pkg} on ${where}${ssh ? ` [${ssh}]` : ""}\x1b[0m`)
           const code = await runInherit(installArgv(missing.binary, ssh))
           if (code !== 0) {
@@ -145,6 +177,7 @@ export async function launchProvider(opts: LaunchRequest): Promise<number> {
   }
   console.log(`\x1b[2m  exec: ${argv.join(" ")}\x1b[0m`)
   // how to reconnect to this session later (same dir, last session)
+  if (ssh) console.log(`\x1b[2m  reconnect: ssh -tt ${ssh} 'tmux attach -t ${tmuxSessionName(dir)}'\x1b[0m`)
   console.log(`\x1b[2m  reconnect: inait ${app.slug}${ssh ? ` @${device.slug}` : ""} ${dir} --continue\x1b[0m`)
   if (dryRun) {
     console.log("dry-run ok")

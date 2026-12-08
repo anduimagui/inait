@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test"
-import { actionRows, commandBinary, defaultAction, fetchUrl, launchArgv, missingCheck, REMOTE_PATH_FIX, SSH_MUX, type Action } from "../../src/tui/actions.ts"
+import { shellQuote } from "../../src/tui/actions.ts"
+import { actionRows, commandBinary, defaultAction, fetchUrl, launchArgv, missingCheck, tmuxWrap, REMOTE_PATH_FIX, SSH_MUX, type Action } from "../../src/tui/actions.ts"
 
 const app = {
   slug: "amp", name: "Amp",
@@ -21,7 +22,7 @@ test("action rows skip resume and multi-var launchers", () => {
 
 test("launch argv wraps ssh (multiplexed) for remote devices", () => {
   expect(launchArgv({ kind: "command", template: "cd {absolutePath} && amp" }, "/tmp/x", "testhost"))
-    .toEqual(["ssh", "-tt", ...SSH_MUX, "testhost", `bash -lc '${REMOTE_PATH_FIX}cd /tmp/x && amp'`])
+    .toEqual(["ssh", "-tt", ...SSH_MUX, "testhost", `bash -lc ${shellQuote(REMOTE_PATH_FIX + tmuxWrap("cd /tmp/x && amp", "/tmp/x"))}`])
   expect(launchArgv({ kind: "command", template: "cd {absolutePath} && amp" }, "/tmp/x"))
     .toEqual(["bash", "-c", "cd /tmp/x && amp"])
   expect(launchArgv({ kind: "deeplink", template: "amp://open?path={absolutePath}" }, "/tmp/x"))
@@ -43,5 +44,5 @@ test("missingCheck probes the right device", () => {
 
 test("remote ssh argv quotes the bash -c payload for the remote shell", () => {
   expect(launchArgv({ kind: "command", template: "cd {absolutePath} && amp" }, "/tmp/x", "testhost"))
-    .toEqual(["ssh", "-tt", ...SSH_MUX, "testhost", `bash -lc '${REMOTE_PATH_FIX}cd /tmp/x && amp'`])
+    .toEqual(["ssh", "-tt", ...SSH_MUX, "testhost", `bash -lc ${shellQuote(REMOTE_PATH_FIX + tmuxWrap("cd /tmp/x && amp", "/tmp/x"))}`])
 })

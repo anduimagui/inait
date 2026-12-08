@@ -3,6 +3,7 @@ import { launchProvider } from "../../src/launch.ts"
 import { radar } from "../../src/tui/app.tsx"
 import { devices } from "../../src/tui/app.tsx"
 import { defaultAction } from "../../src/tui/actions.ts"
+import { nodeBootstrapCmd } from "../../src/launch.ts"
 
 // Full launch pipeline in dry-run mode: the same launchProvider the TUI calls
 // on enter, minus the final spawn. Proves the whole chain (config → device →
@@ -43,3 +44,9 @@ test("dry-run launch of claude on the MacBook Pro device", async () => {
   expect(code).toBe(0)
   expect(captured.join("\n")).toContain("dry-run ok")
 }, 30000)
+
+test("nodeBootstrapCmd uses sudo only when not root and requires apt-get", () => {
+  const cmd = nodeBootstrapCmd("sherlock")
+  expect(cmd).toContain('id -u')
+  expect(cmd).toContain("$SUDO apt-get install -y nodejs npm")
+})

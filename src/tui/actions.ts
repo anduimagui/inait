@@ -86,7 +86,21 @@ export function launchArgv(action: Action, dir: string, ssh?: string, suffix?: s
   // bash -lc: login shell picks up /etc/paths (homebrew etc.) over ssh;
   // tty (-tt) forces a remote TTY so interactive CLIs (claude etc.) don't drop
   // into print mode and hang waiting on stdin.
-  return ssh ? sshArgv(ssh, cmd, true) : ["bash", "-c", cmd]
+  return ssh ? sshArgv(ssh, tmuxWrap(cmd, dir), true) : ["bash", "-c", cmd]
+}
+
+/** tmux session name for a repo dir: inait-<basename>, non-alphanumerics dashed. */
+export function tmuxSessionName(dir: string): string {
+  return "inait-" + dir.replace(/[^A-Za-z0-9_-]/g, "-")
+}
+
+/** Wraps a remote command in tmux (attach-or-create) so sessions survive disconnects.
+ *  Falls back to the bare command when tmux is not installed on the device. */
+export function tmuxWrap(cmd: string, dir: string): string {
+  const name = tmuxSessionName(dir)
+  return (
+    `if command -v tmux >/dev/null; then tmux new-session -A -D -s ${shellQuote(name)} bash -lc ${shellQuote(cmd)}; else ${cmd}; fi`
+  )
 }
 
 /** Providers whose interactive sessions support remote control (phone access). */

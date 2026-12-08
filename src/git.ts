@@ -39,10 +39,11 @@ export function remoteFindScript(repo: string, cached?: string, slug?: string): 
     `p=$(find "$root" -maxdepth 4 -name .git -type d 2>/dev/null | while read -r g; do ` +
     `d=$(dirname "$g"); git -C "$d" rev-parse --verify HEAD >/dev/null 2>&1 || continue; ` +
     `u=$(git -C "$d" config --get remote.origin.url 2>/dev/null); ` +
+    // macOS 26's rebuilt bash 3.2 cannot parse `case` inside $(...); use if/grep
     (slug
       // exact owner/repo match: slug must start the final path segment and end the URL (ssh URLs use `:`, https use `/`)
-      ? `case "$u" in *[/:]${shellQuote(slug)}.git|*[/:]${shellQuote(slug)}) echo "$d"; break;; esac; `
-      : `case "$(basename "$d")" in ${shellQuote(repo)}) echo "$d"; break;; esac; `) +
+      ? `if echo "$u" | grep -Eq "[/:]${slug}(\\.git)?$"; then echo "$d"; break; fi; `
+      : `if [ "$(basename "$d")" = ${shellQuote(repo)} ]; then echo "$d"; break; fi; `) +
     `done); ` +
     `[ -n "$p" ] && echo "$p" && break; done`
   return cached
