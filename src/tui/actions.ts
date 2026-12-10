@@ -80,13 +80,13 @@ export const REMOTE_PATH_FIX = 'PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.bu
 
 /** argv to run an action for a device. Remote devices are reached via ssh.
  *  `suffix` is appended to the command template, pre-quoted by the caller. */
-export function launchArgv(action: Action, dir: string, ssh?: string, suffix?: string): string[] {
+export function launchArgv(action: Action, dir: string, ssh?: string, suffix?: string, fresh?: boolean): string[] {
   if (action.kind === "deeplink") return ["open", fetchUrl(action.template, dir)]
   const cmd = action.template.replace("{absolutePath}", dir) + (suffix ? ` ${suffix}` : "")
   // bash -lc: login shell picks up /etc/paths (homebrew etc.) over ssh;
   // tty (-tt) forces a remote TTY so interactive CLIs (claude etc.) don't drop
   // into print mode and hang waiting on stdin.
-  return ssh ? sshArgv(ssh, tmuxWrap(cmd, dir), true) : ["bash", "-c", cmd]
+  return ssh ? sshArgv(ssh, tmuxWrap(cmd, dir, fresh), true) : ["bash", "-c", cmd]
 }
 
 /** tmux session name for a repo dir: inait-<basename>, non-alphanumerics dashed. */
@@ -94,12 +94,14 @@ export function tmuxSessionName(dir: string): string {
   return "inait-" + dir.replace(/[^A-Za-z0-9_-]/g, "-")
 }
 
-/** Wraps a remote command in tmux (attach-or-create) so sessions survive disconnects.
- *  Falls back to the bare command when tmux is not installed on the device. */
-export function tmuxWrap(cmd: string, dir: string): string {
+/** Wraps a remote command in tmux so sessions survive disconnects. Falls back to
+ *  the bare command when tmux is not installed on the device. Default attaches to
+ *  an existing session with that name; `fresh` always kills it and starts a new one. */
+export function tmuxWrap(cmd: string, dir: string, fresh?: boolean): string {
   const name = tmuxSessionName(dir)
+  const q = shellQuote(name)
   return (
-    `if command -v tmux >/dev/null; then tmux new-session -A -D -s ${shellQuote(name)} bash -lc ${shellQuote(cmd)}; else ${cmd}; fi`
+    `if command -v tmux >/dev/null; then${fresh ? ` tmux kill-session -t ${q} 2>/dev/null;` : ""} tmux new-session ${fresh ? "" : "-A "}-s ${q} bash -lc ${shellQuote(cmd)}; else ${cmd}; fi`
   )
 }
 

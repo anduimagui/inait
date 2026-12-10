@@ -91,7 +91,9 @@ export async function launchProvider(opts: LaunchRequest): Promise<number> {
   console.log(`\x1b[1;36m→ Running ${app.name} on ${device.name}${ssh ? ` [${ssh}]` : ""}\x1b[0m  (${dir})`)
   console.log(`\x1b[2m  ${action.kind}: ${action.template}\x1b[0m`)
 
-  // command suffix: remote-control flag, session resume, initial prompt
+  // command suffix: remote-control flag, session resume, initial prompt.
+  // Claude Code default is a fresh session (new tmux + no -c); --continue resumes.
+  const fresh = app.slug === "claude" && !cont
   const suffix = [
     REMOTE_CONTROL_FLAG[app.slug],
     cont ? "-c" : "",
@@ -173,7 +175,7 @@ export async function launchProvider(opts: LaunchRequest): Promise<number> {
       argv = sshArgv(ssh, script, true)
     }
   } else {
-    argv = launchArgv(action, dir, ssh, suffix || undefined)
+    argv = launchArgv(action, dir, ssh, suffix || undefined, fresh)
   }
   console.log(`\x1b[2m  exec: ${argv.join(" ")}\x1b[0m`)
   // how to reconnect to this session later (same dir, last session)
