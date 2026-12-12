@@ -3,7 +3,7 @@
 import { basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { DeviceInfo } from "./config.ts"
-import { cloneRemoteRepository, planRemoteClone, REMOTE_REPO_ROOTS, remoteRepoDir } from "./git.ts"
+import { cloneRemoteRepository, gitRepoRoot, planRemoteClone, REMOTE_REPO_ROOTS, remoteRepoDir } from "./git.ts"
 import { shellQuote, sshArgv } from "./tui/actions.ts"
 import {
   installArgv,
@@ -40,13 +40,16 @@ export async function launchProvider(opts: LaunchRequest): Promise<number> {
   let { dir } = opts
   const { app, action, device, dryRun = false, prompt, cont = false } = opts
   const ssh = device.ssh
+  // Nested folder inside a repo (no own .git): map the whole repo, then re-enter the subfolder remotely.
   if (ssh) {
-    let found = await remoteRepoDir(dir, ssh)
+    const repoRoot = await gitRepoRoot(dir)
+    const rel = repoRoot !== dir ? dir.slice(repoRoot.length + 1) : ""
+    let found = await remoteRepoDir(repoRoot, ssh)
     if (!found) {
-      const repo = basename(dir)
+      const repo = basename(repoRoot)
       let plan
       try {
-        plan = await planRemoteClone(dir, ssh)
+        plan = await planRemoteClone(repoRoot, ssh)
       } catch (error) {
         console.error(`\x1b[1;31m✗ cannot clone automatically:\x1b[0m ${error instanceof Error ? error.message : error}`)
         return 1
@@ -78,14 +81,14 @@ export async function launchProvider(opts: LaunchRequest): Promise<number> {
         console.error(`\x1b[1;31m✗ clone failed (exit ${code})\x1b[0m`)
         return code
       }
-      found = await remoteRepoDir(dir, ssh)
+      found = await remoteRepoDir(repoRoot, ssh)
       if (!found) {
         console.error(`\x1b[1;31m✗ clone finished, but ${target} was not found on ${ssh}\x1b[0m`)
         return 1
       }
       console.log(`\x1b[1;32m✓ Repository cloned on ${ssh}\x1b[0m`)
     }
-    dir = found
+    dir = rel ? `${found}/${rel}` : found
   }
 
   console.log(`\x1b[1;36m→ Running ${app.name} on ${device.name}${ssh ? ` [${ssh}]` : ""}\x1b[0m  (${dir})`)

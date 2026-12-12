@@ -17,6 +17,13 @@ export const REMOTE_REPO_ROOTS = [
   "$HOME/src", "$HOME/repos", "$HOME/code", "$HOME/dev", "$HOME/Projects", "$HOME/projects",
 ]
 
+/** Nearest enclosing git checkout (walks up past nested folders); falls back to `dir` itself. */
+export async function gitRepoRoot(dir: string): Promise<string> {
+  const proc = Bun.spawn(["git", "-C", dir, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore" })
+  const [output, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
+  return code === 0 ? output.trim() || dir : dir
+}
+
 /** Extracts `owner/repo` from a git remote URL (https or ssh); undefined when unrecognized. */
 export function repoSlugFromUrl(url: string): string | undefined {
   const match = url.match(/[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/)
