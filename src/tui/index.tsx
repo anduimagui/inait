@@ -22,7 +22,27 @@ process.on("uncaughtException", (e) => {
 // Quick-launch forms:
 //   `inait <profile-slug>` — pinned app+device (skips the TUI)
 //   `inait <app-slug> [@device] [dir]` — e.g. `inait claude @macbook-pro-ts /repo`
+//   `inait --shell [@device] [dir]` — ssh into the mapped folder, no AI client
 const args = process.argv.slice(2)
+if (args[0] === "--shell") {
+  const positional = args.slice(1).filter((a) => !a.startsWith("-"))
+  const devSlug = positional[0]?.startsWith("@") ? positional[0]!.slice(1) : undefined
+  const dirArg = positional[devSlug ? 1 : 0]
+  const devs = await devices()
+  const device = devSlug ? devs.find((d) => d.slug === devSlug) : devs[0]
+  if (devSlug && !device) {
+    console.error(`No device '${devSlug}' in inait config — known: ${devs.map((d) => d.slug).join(", ")}`)
+    process.exit(1)
+  }
+  process.exit(
+    await launchProvider({
+      dir: dirArg ? (await import("node:path")).resolve(dirArg) : process.cwd(),
+      device: device ?? { slug: "local", name: "This device" },
+      shell: true,
+      dryRun: args.includes("--dry-run"),
+    }),
+  )
+}
 if (args[0] && !args[0].startsWith("-") && !(await Bun.file(args[0]).exists())) {
   process.exit(await quickLaunch(args, process.argv.includes("--dry-run")))
 }

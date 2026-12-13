@@ -20,7 +20,9 @@ const usage = () =>
     `  hosts               list ssh aliases from ~/.ssh/config\n` +
     `  add <slug> <name> [--ssh <alias>]   add a device\n` +
     `  test                probe each configured device\n` +
-    `  launch <app-slug> [--dir <path>] [--device <slug>] [--dry-run]\n` +
+    `  launch <app-slug> [--dir <path>] [--device <slug>] [--dry-run] [--shell]
+  launch --shell [--dir <path>] [--device <slug>]   open an ssh shell in the mapped folder,
+                                                    no AI client (needs no app-slug)\n` +
     `  path                print the config path` +
     `\n\nprofiles (pin app to device, launch with: bun src/tui/index.tsx <profile-slug>):` +
     `\n  profile list` +
@@ -135,7 +137,7 @@ async function main(): Promise<number> {
       console.log(CONFIG)
       return 0
     case "launch": {
-      const appSlug = rest[0]
+      const appSlug = rest[0] && !rest[0].startsWith("--") ? rest[0] : undefined
       const opt = (name: string) => {
         const i = rest.indexOf(name)
         return i !== -1 ? rest[i + 1] : undefined
@@ -143,7 +145,8 @@ async function main(): Promise<number> {
       const dir = opt("--dir") ?? process.cwd()
       const devSlug = opt("--device") ?? "local"
       const dryRun = rest.includes("--dry-run")
-      if (!appSlug) {
+      const shell = rest.includes("--shell")
+      if (!appSlug && !shell) {
         usage()
         return 1
       }
@@ -155,6 +158,10 @@ async function main(): Promise<number> {
         return 1
       }
       const device: DeviceInfo = configuredDevice ?? { slug: "local", name: "This device" }
+
+      if (!appSlug) {
+        return launchProvider({ dir, device, shell, dryRun })
+      }
 
       const radarCache = Bun.file(RADAR_CACHE)
       if (!(await radarCache.exists())) {
@@ -173,7 +180,7 @@ async function main(): Promise<number> {
         return 1
       }
 
-      return launchProvider({ app, action, dir, device, dryRun })
+      return launchProvider({ app, action, dir, device, dryRun, shell })
     }
     default:
       usage()

@@ -30,6 +30,12 @@ export function repoSlugFromUrl(url: string): string | undefined {
   return match ? `${match[1]}/${match[2]}` : undefined
 }
 
+/** True when `dir` sits inside any git worktree. */
+export async function gitInside(dir: string): Promise<boolean> {
+  const proc = Bun.spawn(["git", "-C", dir, "rev-parse", "--is-inside-work-tree"], { stdout: "ignore", stderr: "ignore" })
+  return (await proc.exited) === 0
+}
+
 /** Reads the local repository's origin URL. */
 export async function localGitOrigin(dir: string): Promise<string | undefined> {
   const proc = Bun.spawn(["git", "-C", dir, "remote", "get-url", "origin"], { stdout: "pipe", stderr: "ignore" })
