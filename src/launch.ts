@@ -82,7 +82,9 @@ export async function launchProvider(opts: LaunchRequest): Promise<number> {
       if (plan && !dryRun) {
         const { origin, target } = plan
         if (!(await askYesNo(`\n  Origin: ${origin}\n  Target: ${ssh}:${target}\n\n  Clone this repository now?`))) {
-          console.error(`  Clone declined. Clone or sync the repository on ${ssh}, then retry.`)
+          console.error(shell
+            ? `  Clone declined — opening a shell in the home folder on ${ssh}.`
+            : `  Clone declined. Clone or sync the repository on ${ssh}, then retry.`)
           if (!shell) return 1
           return plainShell()
         }

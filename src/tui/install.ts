@@ -8,6 +8,13 @@ export async function askYesNo(question: string): Promise<boolean> {
   try {
     const answer = (await rl.question(`${question} \x1b[1m[y/N]\x1b[0m `)).trim().toLowerCase()
     return answer === "y" || answer === "yes"
+  } catch (error) {
+    // Ctrl+C / Ctrl+D at the prompt means "no", not a crash
+    if (error instanceof Error && (error.name === "AbortError" || (error as { code?: string }).code === "ABORT_ERR")) {
+      process.stdout.write("\n")
+      return false
+    }
+    throw error
   } finally {
     rl.close()
   }

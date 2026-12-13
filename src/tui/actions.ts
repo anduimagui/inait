@@ -17,9 +17,17 @@ export const SSH_MUX = process.platform === "win32" ? [] : [
   ...(process.platform === "darwin" ? ["-o", "UseKeychain=yes"] : []),
 ]
 
+/** Interactive sessions own a direct connection: when a tty session starts the shared master
+ *  (ControlPersist backgrounds it), the session dies with 255 under output-capturing wrappers like `al`. */
+export const SSH_DIRECT = process.platform === "win32" ? [] : [
+  "-o", "ControlMaster=no",
+  "-o", "ControlPath=none",
+  ...SSH_MUX.slice(6),
+]
+
 /** ssh argv for a remote `bash -lc` script; tty adds -tt for interactive CLIs. */
 export function sshArgv(ssh: string, script: string, tty = false): string[] {
-  return ["ssh", ...(tty ? ["-tt"] : []), ...SSH_MUX, ssh, `bash -lc ${shellQuote(REMOTE_PATH_FIX + script)}`]
+  return ["ssh", ...(tty ? ["-tt", ...SSH_DIRECT] : SSH_MUX), ssh, `bash -lc ${shellQuote(REMOTE_PATH_FIX + script)}`]
 }
 
 export interface Launcher {
